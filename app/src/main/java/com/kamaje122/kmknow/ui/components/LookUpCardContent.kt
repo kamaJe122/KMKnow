@@ -30,30 +30,28 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Minimize
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -88,8 +86,9 @@ sealed interface LookUpUiState {
 }
 
 /**
- * 類 Apple iOS「查詢 (Look Up)」小浮窗核心卡片元件：
- * 同時供半透明快速浮窗 (LookUpPopupActivity)、可拖曳上層懸浮窗 (FloatingLookUpService) 與主畫面預覽共用。
+ * 萬用「一句話精準解釋」＋百科／辭典／跨語翻譯小浮窗卡片：
+ * 不論選取人名、專有名詞、科技縮寫、流行語、成語、外文單字或整句外文，
+ * 第一眼直接用一句繁體中文精準告訴你它是什麼！
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -120,7 +119,7 @@ fun LookUpCardContent(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(max = 560.dp),
+            .heightIn(max = 570.dp),
         shape = RoundedCornerShape(26.dp),
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 8.dp,
@@ -154,7 +153,7 @@ fun LookUpCardContent(
                         shape = RoundedCornerShape(10.dp)
                     ) {
                         Text(
-                            text = if (isOverlayMode) "KM Know 懸浮窗" else "KM Know 查詢",
+                            text = if (isOverlayMode) "KM Know 懸浮窗" else "KM Know 速解",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -240,7 +239,7 @@ fun LookUpCardContent(
                             value = draftQuery,
                             onValueChange = { draftQuery = it },
                             singleLine = true,
-                            placeholder = { Text("微調字詞（例如補上漏選的字）") },
+                            placeholder = { Text("輸入任何字詞、縮寫、流行語或句子…") },
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(
                                 onSearch = {
@@ -289,7 +288,7 @@ fun LookUpCardContent(
                             CircularProgressIndicator(modifier = Modifier.size(26.dp), strokeWidth = 3.dp)
                             Spacer(Modifier.width(14.dp))
                             Text(
-                                text = "正在查詢「${uiState.query}」是誰…",
+                                text = "正在精準解析「${uiState.query.take(28)}」…",
                                 fontSize = (15f * fontMul).sp,
                                 fontWeight = FontWeight.Medium
                             )
@@ -298,7 +297,7 @@ fun LookUpCardContent(
 
                     is LookUpUiState.Error -> {
                         Text(
-                            text = "無法取得百科資料：${uiState.message}",
+                            text = "無法連線取得解釋：${uiState.message}",
                             color = MaterialTheme.colorScheme.error,
                             fontSize = (14f * fontMul).sp
                         )
@@ -308,43 +307,31 @@ fun LookUpCardContent(
                     is LookUpUiState.Success -> {
                         val result = uiState.result
 
-                        // 1. 選用 AI 速覽卡
-                        if (!result.aiOverview.isNullOrBlank()) {
-                            Card(
-                                shape = RoundedCornerShape(18.dp),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                                )
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            Icons.Rounded.AutoAwesome,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(
-                                            text = "AI 速覽：他是誰",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                    Text(
-                                        text = result.aiOverview,
-                                        fontSize = (14.5f * fontMul).sp,
-                                        lineHeight = (21f * fontMul).sp
+                        // 1. 置頂核心：「💡 一句話精準解釋」（無論人名、術語、縮寫、流行語、成語、外文單字或句子皆直接給出最直白的一句話！）
+                        if (settings.showOneLineBanner && result.oneLineExplanation.isNotBlank()) {
+                            OneLineHeroBanner(
+                                headlineTitle = result.headlineTitle,
+                                categoryBadge = result.categoryBadge,
+                                oneLineText = result.oneLineExplanation,
+                                fontMul = fontMul,
+                                isBookmarked = isBookmarked,
+                                showQuickActionsOnBanner = result.primaryEntity == null,
+                                showTts = settings.showTtsButton,
+                                onSpeak = {
+                                    onSpeak("${result.headlineTitle}。${result.oneLineExplanation}", "zh-TW")
+                                },
+                                onToggleBookmark = { onToggleBookmark(result) },
+                                onCopy = {
+                                    copyToClipboard(
+                                        context,
+                                        result.headlineTitle,
+                                        "${result.headlineTitle}：${result.oneLineExplanation}"
                                     )
                                 }
-                            }
+                            )
                         }
 
-                        // 2. 主人物／百科知識卡（「他是誰」）
+                        // 2. 詳細百科／專有知識卡（人物、科技名詞、作品、地點、概念等）
                         if (result.primaryEntity != null) {
                             PrimaryEntitySection(
                                 entity = result.primaryEntity,
@@ -353,35 +340,40 @@ fun LookUpCardContent(
                                 isBookmarked = isBookmarked,
                                 onToggleBookmark = { onToggleBookmark(result) },
                                 onSpeak = {
-                                    onSpeak(
-                                        "${result.primaryEntity.title}。${result.primaryEntity.summary}",
+                                    val speakBody = result.primaryEntity.translatedSummary
+                                        .ifBlank { result.primaryEntity.summary }
+                                    val speakLang = if (result.primaryEntity.translatedSummary.isNotBlank()) {
+                                        "zh-TW"
+                                    } else {
                                         result.primaryEntity.languageCode
-                                    )
+                                    }
+                                    onSpeak("${result.primaryEntity.title}。$speakBody", speakLang)
                                 },
                                 onCopy = {
+                                    val body = result.oneLineExplanation.ifBlank { result.primaryEntity.summary }
                                     copyToClipboard(
                                         context,
                                         result.primaryEntity.title,
-                                        "${result.primaryEntity.title}\n${result.primaryEntity.summary}\n${result.primaryEntity.pageUrl}"
+                                        "${result.primaryEntity.title}\n$body\n${result.primaryEntity.pageUrl}".trim()
                                     )
                                 }
                             )
                         }
 
-                        // 3. 教育部萌典 / 英文單字辭典卡
+                        // 3. 萌典／繁中雙語詞典／英文音標辭典卡
                         if (result.dictionaryEntry != null) {
                             DictionarySection(
                                 entry = result.dictionaryEntry,
                                 fontMul = fontMul,
                                 showTts = settings.showTtsButton,
                                 onSpeak = {
-                                    val lang = if (result.dictionaryEntry.sourceLabel.contains("萌典")) "zh-TW" else "en"
-                                    onSpeak(result.dictionaryEntry.word, lang)
+                                    val hasCjk = Regex("[\\u4E00-\\u9FFF]").containsMatchIn(result.dictionaryEntry.word)
+                                    onSpeak(result.dictionaryEntry.word, if (hasCjk) "zh-TW" else "en")
                                 }
                             )
                         }
 
-                        // 4. 次要跨語對照卡（例如同時有英文與中文不同切角）
+                        // 4. 次要跨語對照卡
                         result.secondaryEntities.forEach { sec ->
                             SecondaryEntityCard(
                                 entity = sec,
@@ -390,7 +382,7 @@ fun LookUpCardContent(
                             )
                         }
 
-                        // 5. 相關條目提及片段（當新銳編劇／人物出現在某影集條目中時超好用！）
+                        // 5. 相關條目提及片段
                         if (result.contextMentions.isNotEmpty()) {
                             MentionsSection(
                                 mentions = result.contextMentions,
@@ -399,37 +391,111 @@ fun LookUpCardContent(
                             )
                         }
 
-                        // 6. 若完全查無百科詞條，提供友善提示與一鍵 Google 搜尋
-                        if (!result.hasAnyContent) {
-                            Card(
-                                shape = RoundedCornerShape(18.dp),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                                )
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Text(
-                                        text = "維基百科與辭典目前尚無「${result.rawQuery}」的獨立條目",
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = (14.5f * fontMul).sp
-                                    )
-                                    Text(
-                                        text = "可能是最新新聞人物、網路新詞或選字範圍過長／過短。可點右上角 ✏️ 微調字詞，或點下方一鍵開啟 Google／新聞查詢：",
-                                        fontSize = (13f * fontMul).sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
-
-                        // 7. 底部快速延伸查詢列
+                        // 6. 底部快速延伸查詢列
                         QuickExternalSearchRow(
                             query = result.primaryEntity?.title ?: result.rawQuery,
-                            wikiUrl = result.primaryEntity?.pageUrl,
+                            wikiUrl = result.primaryEntity?.pageUrl?.takeIf { it.isNotBlank() },
                             settings = settings
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OneLineHeroBanner(
+    headlineTitle: String,
+    categoryBadge: String,
+    oneLineText: String,
+    fontMul: Float,
+    isBookmarked: Boolean,
+    showQuickActionsOnBanner: Boolean,
+    showTts: Boolean,
+    onSpeak: () -> Unit,
+    onToggleBookmark: () -> Unit,
+    onCopy: () -> Unit
+) {
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "一句話精準解釋",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                if (categoryBadge.isNotBlank()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.82f),
+                        shape = CircleShape
+                    ) {
+                        Text(
+                            text = categoryBadge,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+
+            Text(
+                text = oneLineText,
+                fontSize = (15.5f * fontMul).sp,
+                lineHeight = (22.5f * fontMul).sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+
+            if (showQuickActionsOnBanner) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (showTts) {
+                        FilledTonalIconButton(onClick = onSpeak, modifier = Modifier.size(32.dp)) {
+                            Icon(
+                                Icons.AutoMirrored.Rounded.VolumeUp,
+                                contentDescription = "朗讀解釋",
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+                    }
+                    FilledTonalIconButton(onClick = onToggleBookmark, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            imageVector = if (isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                            contentDescription = "收藏",
+                            tint = if (isBookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                    FilledTonalIconButton(onClick = onCopy, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            Icons.Rounded.ContentCopy,
+                            contentDescription = "複製解釋",
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 }
@@ -450,7 +516,9 @@ private fun PrimaryEntitySection(
     onCopy: () -> Unit
 ) {
     var expanded by remember(entity.title) { mutableStateOf(false) }
-    val hasMoreExtract = entity.fullExtract.length > entity.summary.length + 30
+    val displaySummary = entity.translatedSummary.ifBlank { entity.summary }
+    val hasMoreExtract = entity.fullExtract.length > displaySummary.length + 30 ||
+        entity.translatedSummary.isNotBlank()
 
     Column(
         modifier = Modifier
@@ -471,8 +539,8 @@ private fun PrimaryEntitySection(
                 )
                 Text(
                     text = entity.title,
-                    fontSize = (21f * fontMul).sp,
-                    lineHeight = (26f * fontMul).sp,
+                    fontSize = (20f * fontMul).sp,
+                    lineHeight = (25f * fontMul).sp,
                     fontWeight = FontWeight.ExtraBold
                 )
                 if (entity.originalName.isNotBlank()) {
@@ -492,14 +560,13 @@ private fun PrimaryEntitySection(
                     contentDescription = entity.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
-                        .size(width = 84.dp, height = 98.dp)
+                        .size(width = 82.dp, height = 96.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                 )
             }
         }
 
-        // 「他是誰」一眼看懂身分徽章列
         if (settings.showIdentityBadges && entity.identityBadges.isNotEmpty()) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -522,11 +589,17 @@ private fun PrimaryEntitySection(
             }
         }
 
-        // 精簡好讀摘要（點「展開更多」可看完整百科前段）
+        val detailText = when {
+            expanded && entity.translatedSummary.isNotBlank() ->
+                "${entity.translatedSummary}\n\n【原文補充】\n${entity.fullExtract}"
+            expanded -> entity.fullExtract
+            else -> displaySummary
+        }
+
         Text(
-            text = if (expanded) entity.fullExtract else entity.summary,
-            fontSize = (15f * fontMul).sp,
-            lineHeight = (22.5f * fontMul).sp,
+            text = detailText,
+            fontSize = (14.5f * fontMul).sp,
+            lineHeight = (22f * fontMul).sp,
             color = MaterialTheme.colorScheme.onSurface
         )
 
@@ -541,7 +614,11 @@ private fun PrimaryEntitySection(
                         onClick = onSpeak,
                         modifier = Modifier.size(34.dp)
                     ) {
-                        Icon(Icons.Rounded.VolumeUp, contentDescription = "朗讀介紹", modifier = Modifier.size(18.dp))
+                        Icon(
+                            Icons.AutoMirrored.Rounded.VolumeUp,
+                            contentDescription = "朗讀介紹",
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
                 FilledTonalIconButton(
@@ -565,7 +642,7 @@ private fun PrimaryEntitySection(
 
             if (hasMoreExtract) {
                 TextButton(onClick = { expanded = !expanded }) {
-                    Text(if (expanded) "收合介紹 ▴" else "展開完整介紹 ▾")
+                    Text(if (expanded) "收合詳細說明 ▴" else "展開詳細說明 ▾")
                 }
             }
         }
@@ -593,7 +670,7 @@ private fun DictionarySection(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    Icons.Rounded.MenuBook,
+                    Icons.AutoMirrored.Rounded.MenuBook,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(18.dp)
@@ -608,7 +685,11 @@ private fun DictionarySection(
                 )
                 if (showTts) {
                     IconButton(onClick = onSpeak, modifier = Modifier.size(28.dp)) {
-                        Icon(Icons.Rounded.VolumeUp, contentDescription = "發音", modifier = Modifier.size(16.dp))
+                        Icon(
+                            Icons.AutoMirrored.Rounded.VolumeUp,
+                            contentDescription = "發音",
+                            modifier = Modifier.size(16.dp)
+                        )
                     }
                 }
             }
@@ -699,7 +780,7 @@ private fun MentionsSection(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
         Text(
-            text = "相關作品與條目提及",
+            text = "相關條目與上下文提及",
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -728,7 +809,7 @@ private fun MentionsSection(
                             modifier = Modifier.size(24.dp)
                         ) {
                             Icon(
-                                Icons.Rounded.OpenInNew,
+                                Icons.AutoMirrored.Rounded.OpenInNew,
                                 contentDescription = "開啟網頁",
                                 modifier = Modifier.size(15.dp)
                             )
@@ -806,5 +887,5 @@ private fun openExternalUrl(context: Context, url: String) {
 private fun copyToClipboard(context: Context, label: String, text: String) {
     val cm = context.getSystemService(ClipboardManager::class.java)
     cm?.setPrimaryClip(ClipData.newPlainText(label, text))
-    Toast.makeText(context, "已複製「$label」介紹", Toast.LENGTH_SHORT).show()
+    Toast.makeText(context, "已複製「$label」解釋", Toast.LENGTH_SHORT).show()
 }

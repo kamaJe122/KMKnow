@@ -34,15 +34,18 @@ data class AppSettings(
     val popupPosition: PopupPosition = PopupPosition.BOTTOM,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val fontScaleMode: FontScaleMode = FontScaleMode.NORMAL,
+    val showOneLineBanner: Boolean = true,
     val showThumbnails: Boolean = true,
     val dismissOnOutsideTap: Boolean = true,
     val backdropDimAlpha: Float = 0.32f,
     val showTtsButton: Boolean = true,
     val showInlineSearchEdit: Boolean = true,
 
-    // 3. 搜尋來源與「他是誰」智慧解析
+    // 3. 萬用搜尋來源與「一句話精準解釋」設定
     val enableZhWikipedia: Boolean = true,
     val enableEnWikiFallback: Boolean = true,
+    val enableWikidataAndSlang: Boolean = true,
+    val enableAutoTranslateForeign: Boolean = true,
     val enableContextMentions: Boolean = true,
     val enableMoedict: Boolean = true,
     val enableEnglishDictionary: Boolean = true,
@@ -55,7 +58,7 @@ data class AppSettings(
     val showNewsAction: Boolean = true,
     val showYoutubeAction: Boolean = true,
 
-    // 5. 選用 AI 一句話人物速覽
+    // 5. 選用 Gemini AI 進階濃縮
     val enableAiSummary: Boolean = false,
     val geminiModel: String = "gemini-2.5-flash",
 
@@ -72,6 +75,7 @@ data class EntityCard(
     val shortRole: String = "",
     val identityBadges: List<String> = emptyList(),
     val summary: String,
+    val translatedSummary: String = "",
     val fullExtract: String = "",
     val thumbnailUrl: String? = null,
     val pageUrl: String = "",
@@ -106,6 +110,8 @@ data class DictionaryEntry(
 data class LookUpResult(
     val rawQuery: String,
     val normalizedQuery: String,
+    val categoryBadge: String = "",
+    val oneLineExplanation: String = "",
     val primaryEntity: EntityCard? = null,
     val secondaryEntities: List<EntityCard> = emptyList(),
     val contextMentions: List<MentionSnippet> = emptyList(),
@@ -114,7 +120,8 @@ data class LookUpResult(
     val fetchedAtMillis: Long = System.currentTimeMillis()
 ) {
     val hasAnyContent: Boolean
-        get() = primaryEntity != null ||
+        get() = oneLineExplanation.isNotBlank() ||
+            primaryEntity != null ||
             secondaryEntities.isNotEmpty() ||
             contextMentions.isNotEmpty() ||
             dictionaryEntry != null ||
@@ -127,12 +134,13 @@ data class LookUpResult(
             ?: normalizedQuery
 
     val quickPreviewSubtitle: String
-        get() = primaryEntity?.shortRole?.takeIf { it.isNotBlank() }
+        get() = oneLineExplanation.takeIf { it.isNotBlank() }?.take(90)
+            ?: primaryEntity?.shortRole?.takeIf { it.isNotBlank() }
             ?: primaryEntity?.summary?.lineSequence()?.firstOrNull()?.take(80)
             ?: dictionaryEntry?.senses?.firstOrNull()?.definition?.take(80)
             ?: contextMentions.firstOrNull()?.let { "提及於《${it.articleTitle}》：${it.snippetText.take(60)}" }
             ?: aiOverview?.take(80)
-            ?: "點擊查看完整查詢結果"
+            ?: "點擊查看完整解釋"
 }
 
 @Serializable

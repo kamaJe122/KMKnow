@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -24,11 +24,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.kamaje122.kmknow.engine.PermissionHelper
 import com.kamaje122.kmknow.ui.theme.KmEmerald
 import com.kamaje122.kmknow.update.AppUpdater
@@ -47,6 +53,11 @@ fun OtaUpdateCard(
     compactBannerOnly: Boolean = false
 ) {
     val context = LocalContext.current
+    var canInstall by remember { mutableStateOf(PermissionHelper.canInstallUnknownApps(context)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        canInstall = PermissionHelper.canInstallUnknownApps(context)
+    }
+
     val hasNew = (otaState as? OtaState.Checked)?.info?.hasNewerUpdate == true ||
         otaState is OtaState.Downloading ||
         otaState is OtaState.ReadyToInstall
@@ -78,7 +89,7 @@ fun OtaUpdateCard(
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (hasNew) "🆕 發現新版本可一鍵更新" else "App 內建線上直接下載更新",
+                        text = if (hasNew) "🆕 發現新版本可一鍵安裝更新" else "App 內建線上直接下載更新",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.ExtraBold
                     )
@@ -97,7 +108,11 @@ fun OtaUpdateCard(
                             Text("🔍 檢查並下載最新 APK")
                         }
                         OutlinedButton(onClick = { AppUpdater.openGithubReleasesInBrowser(context) }) {
-                            Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(
+                                Icons.AutoMirrored.Rounded.OpenInNew,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
                             Spacer(Modifier.width(4.dp))
                             Text("GitHub 下載頁")
                         }
@@ -171,15 +186,15 @@ fun OtaUpdateCard(
                         text = "📦 v${otaState.info.cleanVersion} 安裝檔已下載完成！",
                         fontWeight = FontWeight.Bold
                     )
-                    if (!PermissionHelper.canInstallUnknownApps(context)) {
+                    if (!canInstall) {
                         Text(
-                            text = "💡 首次更新需允許「安裝不明應用程式」權限，點擊下方按鈕會自動帶您開啟，授權後再點一次即可完成安裝。",
+                            text = "💡 首次更新請允許「安裝不明應用程式」權限，點擊下方按鈕開啟後返回，再點一次即可直接覆蓋安裝。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     Button(onClick = { onInstallApk(otaState.apkFile) }) {
-                        Text("📲 立即安裝更新")
+                        Text(if (canInstall) "📲 立即安裝更新" else "🔐 前往允許安裝權限並升級")
                     }
                 }
 

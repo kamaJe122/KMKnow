@@ -14,11 +14,12 @@ data class WikiSearchHit(
 )
 
 /**
- * 純函式 JSON 解析器：解析維基百科 REST / MediaWiki API、萌典、英文辭典回應，方便完整單元測試。
+ * 純函式 JSON 解析器：解析維基百科 REST / MediaWiki API、Wikidata、維基詞典、萌典與英文辭典回應。
  */
 object LookUpParser {
 
     private val HTML_TAG_REGEX = Regex("<[^>]+>")
+    private val HAS_CJK = Regex("[\\u4E00-\\u9FFF]")
     private val HTML_ENTITIES = mapOf(
         "&quot;" to "\"",
         "&amp;" to "&",
@@ -51,13 +52,73 @@ object LookUpParser {
         return list
     }
 
+    fun parseWikidataSearch(jsonText: String, query: String): WikidataBrief? {
+        val searchArr = JSONObject(jsonText).optJSONArray("search") ?: return null
+        if (searchArr.length() == 0) return null
+
+        for (i in 0 until minOf(searchArr.length(), 3)) {
+            val item = searchArr.getJSONObject(i)
+            val label = item.optString("label", "").trim()
+            val desc = item.optString("description", "").trim()
+            if (label.isBlank() || desc.isBlank()) continue
+            if (desc.equals("Wikimedia disambiguation page", true) || desc.contains("消歧義")) continue
+
+            val aliasesArr = item.optJSONArray("aliases")
+            val aliasMatched = buildList {
+                add(label)
+                if (aliasesArr != null) {
+                    for (j in 0 until aliasesArr.length()) {
+                        add(aliasesArr.optString(j, ""))
+                    }
+                }
+            }.any { QueryNormalizer.isStrongTitleMatch(query, it) }
+
+            if (i == 0 || aliasMatched) {
+                return WikidataBrief(
+                    label = label,
+                    description = desc,
+                    isEnglishDescription = !HAS_CJK.containsMatchIn(desc)
+                )
+            }
+        }
+        return null
+    }
+
+    fun parseWiktionaryExtract(jsonText: String): String? {
+        val pages = JSONObject(jsonText).optJSONObject("query")?.optJSONObject("pages") ?: return null
+        val keys = pages.keys()
+        if (!keys.hasNext()) return null
+        val page = pages.getJSONObject(keys.next())
+        if (page.has("missing")) return null
+        val raw = page.optString("extract", "").trim()
+        if (raw.isBlank()) return null
+
+        // 過濾掉發音／詞源標題，抓出實際釋義行
+        val meaningfulLines = raw.lines()
+            .map { it.trim() }
+            .filter { line ->
+                line.isNotEmpty() &&
+                    !line.startsWith("==") &&
+                    !line.startsWith("國際音標") &&
+                    !line.startsWith("拼音") &&
+                    !line.startsWith("注音") &&
+                    line.length >= 4
+            }
+            .filterNot { it.length <= 6 && !it.contains(" ") && !it.contains("，") && !it.contains("（") && !it.contains("(") }
+            .take(3)
+
+        if (meaningfulLines.isEmpty()) return null
+        return meaningfulLines.joinToString("；")
+    }
+
     fun parseWikiRestSummary(
         jsonText: String,
         isEnglish: Boolean,
         fallbackFullExtract: String = ""
     ): EntityCard? {
         val obj = JSONObject(jsonText)
-        if (obj.optString("type") == "https://mediawiki.org/wiki/HyperSwitch/errors/not_found") {
+        val type = obj.optString("type", "")
+        if (type.contains("not_found") || type.contains("disambiguation")) {
             return null
         }
 
@@ -233,7 +294,6 @@ object LookUpParser {
             val trimmed = line.trim()
             if (trimmed.isEmpty()) continue
             if (trimmed.startsWith("==") && trimmed.endsWith("==")) {
-                // 遇到「參考資料 / See also / References」之後就停止
                 val sec = trimmed.trim('=').trim().lowercase()
                 if (sec in setOf("參考資料", "参考文献", "外部連結", "參見", "references", "see also", "external links", "notes")) {
                     break

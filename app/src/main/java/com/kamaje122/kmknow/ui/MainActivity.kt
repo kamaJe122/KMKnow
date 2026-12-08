@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ManageSearch
+import androidx.compose.material.icons.automirrored.rounded.ManageSearch
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material3.Badge
@@ -74,7 +74,11 @@ class MainActivity : ComponentActivity() {
                                     onClick = { selectedTab = if (selectedTab == 0) 1 else 0 }
                                 ) {
                                     Icon(
-                                        imageVector = if (selectedTab == 0) Icons.Rounded.Settings else Icons.Rounded.ManageSearch,
+                                        imageVector = if (selectedTab == 0) {
+                                            Icons.Rounded.Settings
+                                        } else {
+                                            Icons.AutoMirrored.Rounded.ManageSearch
+                                        },
                                         contentDescription = "切換設定與首頁"
                                     )
                                 }
@@ -86,7 +90,12 @@ class MainActivity : ComponentActivity() {
                             NavigationBarItem(
                                 selected = selectedTab == 0,
                                 onClick = { selectedTab = 0 },
-                                icon = { Icon(Icons.Rounded.ManageSearch, contentDescription = null) },
+                                icon = {
+                                    Icon(
+                                        Icons.AutoMirrored.Rounded.ManageSearch,
+                                        contentDescription = null
+                                    )
+                                },
                                 label = { Text("查詢與紀錄") }
                             )
                             NavigationBarItem(

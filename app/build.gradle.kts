@@ -6,9 +6,9 @@ plugins {
 }
 
 val envVersionCode = System.getenv("KM_VERSION_CODE")?.toIntOrNull()
-val resolvedVersionCode = envVersionCode ?: 1
+val resolvedVersionCode = envVersionCode?.coerceAtLeast(2) ?: 2
 val resolvedVersionName = System.getenv("KM_VERSION_NAME")?.takeIf { it.isNotBlank() }
-    ?: "1.0.$resolvedVersionCode"
+    ?: "1.1.$resolvedVersionCode"
 
 android {
     namespace = "com.kamaje122.kmknow"

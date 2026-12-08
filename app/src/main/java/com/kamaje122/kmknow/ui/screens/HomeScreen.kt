@@ -4,7 +4,6 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -35,8 +34,8 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -67,11 +66,14 @@ import java.util.Date
 import java.util.Locale
 
 private val SAMPLE_TRY_TERMS = listOf(
+    "ETF",
+    "情緒價值",
+    "OLED",
     "約翰．李斯",
-    "法蘭西絲卡．嘉蒂納 (Francesca Gardiner)",
-    "鄧不利多",
+    "古靈閣",
     "撲朔迷離",
-    "ephemeral"
+    "ephemeral",
+    "It takes two to tango"
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -93,7 +95,7 @@ fun HomeScreen(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 0. 若 GitHub 有新版本，首頁頂部自動提示一鍵下載更新
+        // 0. 若 GitHub 有新版本，首頁頂部自動提示一鍵下載安裝更新
         item {
             OtaUpdateCard(
                 currentVersionLabel = viewModel.currentVersionLabel,
@@ -105,7 +107,7 @@ fun HomeScreen(
             )
         }
 
-        // 1. 選字查詢教學與一鍵實測體驗卡
+        // 1. 萬用選字查詢教學與多領域一鍵實測體驗卡
         item {
             Card(
                 shape = RoundedCornerShape(22.dp),
@@ -127,12 +129,12 @@ fun HomeScreen(
                         Spacer(Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "選取文字 → 秒彈小浮窗告訴你他是誰",
+                                text = "選取任何字詞 → 一句話精準解釋介紹",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.ExtraBold
                             )
                             Text(
-                                text = "類 Apple「查詢 (Look Up)」體驗・免切換畫面",
+                                text = "專有名詞・科技財經縮寫・流行語・成語・人名・外文單字與句子全支援",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -140,12 +142,12 @@ fun HomeScreen(
                     }
 
                     Text(
-                        text = "在 Chrome、LINE、新聞或任何 App 反白選取人名或詞彙 → 點選浮動工具列上的「KM Know」（若工具列較擠請點右側 ⋮ → KM Know），就會直接在原畫面上彈出小浮窗介紹！",
+                        text = "在任何網頁或 App 看到不懂的詞彙、縮寫、梗、人名或外文句子 → 反白選取點選「KM Know」，就會在原畫面上方彈出小浮窗，第一眼直接給你「💡 一句話精準解釋」！",
                         style = MaterialTheme.typography.bodyMedium
                     )
 
                     Text(
-                        text = "👇 點擊下方範例直接體驗小浮窗（含少選一字與中英括號容錯）：",
+                        text = "👇 點擊下方各種類型範例立即體驗「一句話精準解釋」小浮窗：",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
@@ -196,7 +198,7 @@ fun HomeScreen(
                             value = directInput,
                             onValueChange = { directInput = it },
                             singleLine = true,
-                            placeholder = { Text("輸入人名、影集、成語或單字…") },
+                            placeholder = { Text("輸入任何名詞、縮寫、流行語、人名或外文…") },
                             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                             trailingIcon = {
                                 if (directInput.isNotEmpty()) {
@@ -222,7 +224,7 @@ fun HomeScreen(
                                 }
                             }
                         ) {
-                            Text("查詢")
+                            Text("速解")
                         }
                     }
 
@@ -285,7 +287,7 @@ fun HomeScreen(
                     value = filterQuery,
                     onValueChange = { viewModel.historySearchQuery.value = it },
                     singleLine = true,
-                    placeholder = { Text("篩選曾查過的人物或詞條…") },
+                    placeholder = { Text("搜尋曾查過的詞彙、名詞或人物…") },
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                     trailingIcon = {
                         if (filterQuery.isNotEmpty()) {
@@ -307,9 +309,9 @@ fun HomeScreen(
                 ) {
                     Text(
                         text = if (onlyBookmarks) {
-                            "目前還沒有收藏的人物或詞條。在小浮窗點擊書籤圖示即可收藏！"
+                            "目前還沒有收藏的詞條。在小浮窗點擊書籤圖示即可收藏！"
                         } else {
-                            "目前還沒有查詢紀錄。點擊上方體驗膠囊，或在瀏覽網頁時反白選取文字點「KM Know」試試看！"
+                            "目前還沒有查詢紀錄。點擊上方範例膠囊，或在瀏覽任何網頁時反白選字點「KM Know」試試看！"
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

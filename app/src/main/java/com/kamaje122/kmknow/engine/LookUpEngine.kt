@@ -16,11 +16,13 @@ import java.net.URL
 import java.net.URLEncoder
 
 /**
- * 多來源並行查詢引擎（類 iOS Look Up 查詢體驗）：
- * 同時整合繁體中文維基百科（zh-TW 正體轉換）、英文維基百科跨語補齊、相關條目提及片段、
- * 教育部重編國語辭典（萌典）、英文單字辭典，以及選用的 Gemini AI 人物速覽。
+ * 萬用多來源並行查詢引擎（v1.1 全面升級）：
+ * 不只支援查人名，針對「專有名詞、科技縮寫、財經術語、現代流行語、成語詞彙、外文單字、整句外文、地點品牌、影視作品」
+ * 皆會並行查詢並自動在頂部合成一句最精準直白的「💡 一句話精準解釋」。
  */
 class LookUpEngine {
+
+    private val hasCjkRegex = Regex("[\\u4E00-\\u9FFF]")
 
     suspend fun lookUp(
         rawText: String,
@@ -33,6 +35,13 @@ class LookUpEngine {
                 error("選取的文字為空白")
             }
 
+            val glossaryHit = if (settings.enableWikidataAndSlang) {
+                ModernTermsGlossary.find(norm.primary)
+                    ?: norm.parentheticalAlt?.let { ModernTermsGlossary.find(it) }
+            } else null
+
+            val isNonChineseInput = !hasCjkRegex.containsMatchIn(norm.primary)
+
             supervisorScope {
                 val zhSearchDeferred = if (settings.enableZhWikipedia) {
                     async { searchAndFetchWiki(norm.zhCandidate ?: norm.primary, isEnglish = false) }
@@ -43,6 +52,14 @@ class LookUpEngine {
                     async { searchAndFetchWiki(enQueryInitial, isEnglish = true) }
                 } else null
 
+                val wikidataDeferred = if (settings.enableWikidataAndSlang) {
+                    async { fetchWikidataBrief(norm.primary) }
+                } else null
+
+                val wiktionaryDeferred = if (settings.enableWikidataAndSlang && norm.primary.length <= 10) {
+                    async { fetchWiktionaryDefinition(norm.zhCandidate ?: norm.primary) }
+                } else null
+
                 val moedictDeferred = if (settings.enableMoedict && norm.isChineseTermCandidate) {
                     async { fetchMoedict(norm.zhCandidate ?: norm.primary) }
                 } else null
@@ -51,11 +68,24 @@ class LookUpEngine {
                     async { fetchEnglishDictionary(norm.enCandidate ?: norm.primary) }
                 } else null
 
+                val translateInputDeferred = if (settings.enableAutoTranslateForeign && isNonChineseInput) {
+                    async {
+                        TranslatorClient.translateToTraditionalChinese(
+                            text = norm.raw,
+                            includeDictionary = norm.isSingleEnglishWord
+                        )
+                    }
+                } else null
+
                 val zhOutcome = zhSearchDeferred?.await()
                 var enOutcome = enSearchDeferred?.await()
+                val wikidataBrief = wikidataDeferred?.await()
+                val wiktionaryDef = wiktionaryDeferred?.await()
+                val moedictEntry = moedictDeferred?.await()
+                val enDictEntry = enDictDeferred?.await()
+                val translationOutcome = translateInputDeferred?.await()
 
-                // 跨語言智慧橋接：若使用者只選了純中文譯名（如「法蘭西絲卡．嘉蒂納」），中文維基尚無獨立人物頁面，
-                // 但中文搜尋片段中出現「法蘭西絲卡·嘉蒂納（Francesca Gardiner）」，自動從片段抽出英文原名補查英文維基！
+                // 跨語言智慧橋接：若中文維基非直接命中，嘗試從搜尋片段括號抽出英文原名查英文維基
                 if (enOutcome == null && settings.enableEnWikiFallback && zhOutcome != null && !zhOutcome.isDirectMatch) {
                     val bridgedEnName = extractBridgedEnglishName(
                         zhQuery = norm.zhCandidate ?: norm.primary,
@@ -66,15 +96,12 @@ class LookUpEngine {
                     }
                 }
 
-                // 若中文維基完全沒結果且尚未查英文維基，最後嘗試直接查英文維基
-                if (enOutcome == null && settings.enableEnWikiFallback && (zhOutcome == null || zhOutcome.topCard == null)) {
+                if (enOutcome == null && settings.enableEnWikiFallback && (zhOutcome == null || !zhOutcome.isRelevant)) {
                     enOutcome = searchAndFetchWiki(norm.primary, isEnglish = true)
                 }
 
-                val dictEntry: DictionaryEntry? = moedictDeferred?.await() ?: enDictDeferred?.await()
-
-                // 決定主卡（他是誰）與次要卡：優先放直接命中該人物／專有名詞的條目
-                val primaryEntity: EntityCard?
+                // 選擇最精準的主百科卡（嚴格排除不相關的模糊誤中，例如查「情緒價值」絕不誤拿「普世價值」當主卡）
+                var primaryEntity: EntityCard? = null
                 val secondaryEntities = mutableListOf<EntityCard>()
 
                 when {
@@ -86,19 +113,69 @@ class LookUpEngine {
                     }
                     enOutcome?.topCard != null && enOutcome.isDirectMatch -> {
                         primaryEntity = enOutcome.topCard
-                        if (zhOutcome?.topCard != null) {
+                        if (zhOutcome?.topCard != null && zhOutcome.isRelevant) {
                             secondaryEntities += zhOutcome.topCard
                         }
                     }
-                    zhOutcome?.topCard != null -> {
+                    zhOutcome?.topCard != null && zhOutcome.isRelevant && glossaryHit == null -> {
                         primaryEntity = zhOutcome.topCard
-                        if (enOutcome?.topCard != null) {
-                            secondaryEntities += enOutcome.topCard
-                        }
                     }
-                    else -> {
-                        primaryEntity = enOutcome?.topCard
+                    enOutcome?.topCard != null && enOutcome.isRelevant && glossaryHit == null -> {
+                        primaryEntity = enOutcome.topCard
                     }
+                }
+
+                // 若主百科卡只有英文（或 Wikidata 簡介只有英文），自動翻譯為台灣繁體中文！
+                var translatedEnSummary: String? = null
+                if (settings.enableAutoTranslateForeign && primaryEntity?.languageCode == "en") {
+                    translatedEnSummary = TranslatorClient
+                        .translateToTraditionalChinese(primaryEntity.summary, includeDictionary = false)
+                        ?.translatedText
+                    if (!translatedEnSummary.isNullOrBlank()) {
+                        primaryEntity = primaryEntity.copy(translatedSummary = translatedEnSummary)
+                    }
+                }
+
+                val translatedWikidataDesc = if (
+                    settings.enableAutoTranslateForeign &&
+                    wikidataBrief != null &&
+                    wikidataBrief.isEnglishDescription
+                ) {
+                    TranslatorClient
+                        .translateToTraditionalChinese(wikidataBrief.description, includeDictionary = false)
+                        ?.translatedText
+                } else null
+
+                // 合併最實用的辭典卡（萌典 > 繁中雙語詞典＋英文音標 > 純英英辭典）
+                val mergedDictionary: DictionaryEntry? = when {
+                    moedictEntry != null -> moedictEntry
+                    translationOutcome?.dictionaryEntry != null && enDictEntry != null -> {
+                        translationOutcome.dictionaryEntry.copy(
+                            phonetic = listOfNotNull(
+                                enDictEntry.phonetic.takeIf { it.isNotBlank() },
+                                translationOutcome.dictionaryEntry.phonetic.takeIf { it.isNotBlank() }
+                            ).joinToString(" · "),
+                            senses = (translationOutcome.dictionaryEntry.senses + enDictEntry.senses.take(2)).take(4)
+                        )
+                    }
+                    translationOutcome?.dictionaryEntry != null -> translationOutcome.dictionaryEntry
+                    else -> enDictEntry
+                }
+
+                // 若命中內建現代流行語／專有名詞速查庫且維基沒有更精準的主卡，建立一張乾淨詳盡的知識主卡
+                if (primaryEntity == null && glossaryHit != null) {
+                    primaryEntity = EntityCard(
+                        title = glossaryHit.canonicalTitle,
+                        shortRole = glossaryHit.categoryBadge.substringAfter(" ", glossaryHit.categoryBadge),
+                        identityBadges = listOf(glossaryHit.categoryBadge),
+                        summary = glossaryHit.detailNote.ifBlank { glossaryHit.oneLineExplanation },
+                        fullExtract = listOf(glossaryHit.oneLineExplanation, glossaryHit.detailNote)
+                            .filter { it.isNotBlank() }
+                            .distinct()
+                            .joinToString("\n\n"),
+                        sourceLabel = "KM Know 現代知識速查庫",
+                        languageCode = "zh-TW"
+                    )
                 }
 
                 val excludedTitles = buildSet {
@@ -124,19 +201,36 @@ class LookUpEngine {
                     fetchGeminiOverview(
                         query = norm.raw,
                         primaryEntity = primaryEntity,
+                        wikidataBrief = wikidataBrief,
                         mentions = mentions,
                         apiKey = geminiApiKey,
                         model = settings.geminiModel
                     )
                 } else null
 
+                val headline = OneLineExplainer.synthesize(
+                    rawQuery = norm.raw,
+                    glossaryHit = glossaryHit,
+                    wikidataBrief = wikidataBrief,
+                    translatedWikidataDesc = translatedWikidataDesc,
+                    primaryEntity = primaryEntity,
+                    translatedEnSummary = translatedEnSummary,
+                    wiktionaryDef = wiktionaryDef,
+                    dictionaryEntry = mergedDictionary,
+                    translationOutcome = translationOutcome,
+                    mentions = mentions,
+                    aiOverview = aiOverview
+                )
+
                 LookUpResult(
                     rawQuery = rawText.trim(),
                     normalizedQuery = norm.primary,
+                    categoryBadge = headline.categoryBadge,
+                    oneLineExplanation = headline.oneLineExplanation,
                     primaryEntity = primaryEntity,
                     secondaryEntities = secondaryEntities.take(2),
                     contextMentions = mentions.take(3),
-                    dictionaryEntry = dictEntry,
+                    dictionaryEntry = mergedDictionary,
                     aiOverview = aiOverview
                 )
             }
@@ -146,6 +240,7 @@ class LookUpEngine {
     private data class WikiOutcome(
         val topCard: EntityCard?,
         val isDirectMatch: Boolean,
+        val isRelevant: Boolean,
         val hits: List<WikiSearchHit>
     )
 
@@ -158,12 +253,11 @@ class LookUpEngine {
 
         val searchJson = httpGet(searchUrl, acceptZhTw = !isEnglish) ?: return null
         val hits = LookUpParser.parseWikiSearchHits(searchJson)
-        if (hits.isEmpty()) return WikiOutcome(null, false, emptyList())
+        if (hits.isEmpty()) return WikiOutcome(null, false, false, emptyList())
 
         val topHit = hits.first()
         val encodedTitle = URLEncoder.encode(topHit.title.replace(' ', '_'), "UTF-8")
 
-        // 同步取完整前段內文（避免 REST summary 只有短短一句）
         val fullExtractUrl =
             "$host/w/api.php?action=query&titles=$encodedTitle&prop=extracts|pageimages|description&explaintext=1&exchars=650&piprop=thumbnail&pithumbsize=420&redirects=1$variantParam&format=json"
         val fullTriple = httpGet(fullExtractUrl, acceptZhTw = !isEnglish)
@@ -199,17 +293,42 @@ class LookUpEngine {
             )
         } else null
 
+        val compactQ = QueryNormalizer.compactForCompare(query)
         val directMatch = card != null && (
             QueryNormalizer.isStrongTitleMatch(query, card.title) ||
                 QueryNormalizer.isStrongTitleMatch(query, topHit.title) ||
-                (card.originalName.isNotBlank() && QueryNormalizer.isStrongTitleMatch(query, card.originalName))
+                (card.originalName.isNotBlank() && QueryNormalizer.isStrongTitleMatch(query, card.originalName)) ||
+                // 縮寫重定向命中（例如查「OLED」→ 維基首段包含「縮寫：OLED」或「(OLED)」）
+                (compactQ.length >= 2 && QueryNormalizer.compactForCompare(card.summary).contains(compactQ))
+            )
+
+        val relevant = directMatch || (
+            card != null && compactQ.length >= 3 &&
+                QueryNormalizer.compactForCompare(topHit.snippet).contains(compactQ)
             )
 
         WikiOutcome(
             topCard = card,
             isDirectMatch = directMatch,
+            isRelevant = relevant,
             hits = hits
         )
+    }.getOrNull()
+
+    private fun fetchWikidataBrief(query: String): WikidataBrief? = runCatching {
+        val encoded = URLEncoder.encode(query, "UTF-8")
+        val url =
+            "https://www.wikidata.org/w/api.php?action=wbsearchentities&search=$encoded&language=zh-tw&uselang=zh-tw&limit=3&format=json"
+        val json = httpGet(url, acceptZhTw = true) ?: return null
+        LookUpParser.parseWikidataSearch(json, query)
+    }.getOrNull()
+
+    private fun fetchWiktionaryDefinition(query: String): String? = runCatching {
+        val encoded = URLEncoder.encode(query, "UTF-8")
+        val url =
+            "https://zh.wiktionary.org/w/api.php?action=query&titles=$encoded&prop=extracts&explaintext=1&exchars=320&redirects=1&variant=zh-tw&format=json"
+        val json = httpGet(url, acceptZhTw = true) ?: return null
+        LookUpParser.parseWiktionaryExtract(json)
     }.getOrNull()
 
     private fun extractBridgedEnglishName(zhQuery: String, hits: List<WikiSearchHit>): String? {
@@ -245,24 +364,22 @@ class LookUpEngine {
     private fun fetchGeminiOverview(
         query: String,
         primaryEntity: EntityCard?,
+        wikidataBrief: WikidataBrief?,
         mentions: List<MentionSnippet>,
         apiKey: String,
         model: String
     ): String? = runCatching {
         val contextHint = buildString {
-            primaryEntity?.let {
-                append("百科資料：${it.title} - ${it.summary}\n")
-            }
+            wikidataBrief?.let { append("Wikidata：${it.label} - ${it.description}\n") }
+            primaryEntity?.let { append("百科資料：${it.title} - ${it.summary}\n") }
             if (mentions.isNotEmpty()) {
                 append("相關提及：${mentions.joinToString("；") { "《${it.articleTitle}》${it.snippetText}" }}")
             }
         }
         val prompt = """
-            使用者在閱讀文章時反白選取了「$query」，想快速知道「他是誰／這是什麼」。
-            請用台灣繁體中文，以 2 到 3 句精簡自然的話直接告訴使用者：
-            1. 他的身分／職業／是什麼
-            2. 最知名的代表作、事蹟或近期關聯作品
-            請勿加寒暄或標題符號。
+            使用者在手機上反白選取了「$query」（可能是人名、專有名詞、縮寫、流行語、成語、外文單字或句子、作品或地點）。
+            請直接用台灣繁體中文「一句話（最多不超過 70 字）」精準白話地解釋它是什麼／他是誰／這句話是什麼意思。
+            請勿加前綴標題、引號或寒暄。
             $contextHint
         """.trimIndent()
 
@@ -310,8 +427,8 @@ class LookUpEngine {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             instanceFollowRedirects = true
-            connectTimeout = 7_500
-            readTimeout = 8_500
+            connectTimeout = 7_000
+            readTimeout = 8_000
             setRequestProperty("User-Agent", USER_AGENT)
             setRequestProperty("Accept", "application/json")
             if (acceptZhTw) {
@@ -328,6 +445,6 @@ class LookUpEngine {
     }
 
     companion object {
-        const val USER_AGENT = "KMKnow/1.0 (https://github.com/kamaJe122/KMKnow; Android LookUp)"
+        const val USER_AGENT = "KMKnow/1.1 (https://github.com/kamaJe122/KMKnow; Android LookUp)"
     }
 }
