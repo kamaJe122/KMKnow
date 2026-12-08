@@ -1,0 +1,810 @@
+package com.kamaje122.kmknow.ui.components
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Minimize
+import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.kamaje122.kmknow.model.AppSettings
+import com.kamaje122.kmknow.model.DictionaryEntry
+import com.kamaje122.kmknow.model.EntityCard
+import com.kamaje122.kmknow.model.LookUpResult
+import com.kamaje122.kmknow.model.MentionSnippet
+import java.net.URLEncoder
+
+sealed interface LookUpUiState {
+    data class Loading(val query: String) : LookUpUiState
+    data class Success(val result: LookUpResult) : LookUpUiState
+    data class Error(val query: String, val message: String) : LookUpUiState
+}
+
+/**
+ * 類 Apple iOS「查詢 (Look Up)」小浮窗核心卡片元件：
+ * 同時供半透明快速浮窗 (LookUpPopupActivity)、可拖曳上層懸浮窗 (FloatingLookUpService) 與主畫面預覽共用。
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun LookUpCardContent(
+    uiState: LookUpUiState,
+    settings: AppSettings,
+    isBookmarked: Boolean,
+    isOverlayMode: Boolean = false,
+    dragHeaderModifier: Modifier = Modifier,
+    onSearchQuery: (String) -> Unit,
+    onToggleBookmark: (LookUpResult) -> Unit,
+    onSpeak: (String, String) -> Unit,
+    onPinToOverlay: ((String, LookUpResult?) -> Unit)? = null,
+    onMinimizeOverlay: (() -> Unit)? = null,
+    onEditFocusChange: ((Boolean) -> Unit)? = null,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val fontMul = settings.fontScaleMode.multiplier
+    var editingQuery by remember { mutableStateOf(false) }
+    val currentQuery = when (uiState) {
+        is LookUpUiState.Loading -> uiState.query
+        is LookUpUiState.Success -> uiState.result.rawQuery
+        is LookUpUiState.Error -> uiState.query
+    }
+    var draftQuery by remember(currentQuery) { mutableStateOf(currentQuery) }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 560.dp),
+        shape = RoundedCornerShape(26.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 8.dp,
+        shadowElevation = 18.dp
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // ── 頂部拖曳把柄與標題工具列 ──
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(dragHeaderModifier)
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .width(38.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f))
+                )
+                Spacer(Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text(
+                            text = if (isOverlayMode) "KM Know 懸浮窗" else "KM Know 查詢",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "「$currentQuery」",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    if (settings.showInlineSearchEdit) {
+                        IconButton(
+                            onClick = {
+                                val next = !editingQuery
+                                editingQuery = next
+                                onEditFocusChange?.invoke(next)
+                            },
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Edit,
+                                contentDescription = "微調搜尋字詞",
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+
+                    if (!isOverlayMode && onPinToOverlay != null) {
+                        IconButton(
+                            onClick = {
+                                val res = (uiState as? LookUpUiState.Success)?.result
+                                onPinToOverlay(currentQuery, res)
+                            },
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.PictureInPictureAlt,
+                                contentDescription = "切換為可拖曳上層懸浮窗",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+
+                    if (isOverlayMode && onMinimizeOverlay != null) {
+                        IconButton(
+                            onClick = onMinimizeOverlay,
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Minimize,
+                                contentDescription = "縮小為懸浮膠囊",
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.Close,
+                            contentDescription = "關閉浮窗",
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+
+                if (editingQuery) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = draftQuery,
+                            onValueChange = { draftQuery = it },
+                            singleLine = true,
+                            placeholder = { Text("微調字詞（例如補上漏選的字）") },
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(
+                                onSearch = {
+                                    if (draftQuery.isNotBlank()) {
+                                        editingQuery = false
+                                        onEditFocusChange?.invoke(false)
+                                        onSearchQuery(draftQuery.trim())
+                                    }
+                                }
+                            ),
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = {
+                                if (draftQuery.isNotBlank()) {
+                                    editingQuery = false
+                                    onEditFocusChange?.invoke(false)
+                                    onSearchQuery(draftQuery.trim())
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+                        ) {
+                            Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+
+            // ── 內容主體（可捲動） ──
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                when (uiState) {
+                    is LookUpUiState.Loading -> {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 24.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(26.dp), strokeWidth = 3.dp)
+                            Spacer(Modifier.width(14.dp))
+                            Text(
+                                text = "正在查詢「${uiState.query}」是誰…",
+                                fontSize = (15f * fontMul).sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+
+                    is LookUpUiState.Error -> {
+                        Text(
+                            text = "無法取得百科資料：${uiState.message}",
+                            color = MaterialTheme.colorScheme.error,
+                            fontSize = (14f * fontMul).sp
+                        )
+                        QuickExternalSearchRow(query = uiState.query, wikiUrl = null, settings = settings)
+                    }
+
+                    is LookUpUiState.Success -> {
+                        val result = uiState.result
+
+                        // 1. 選用 AI 速覽卡
+                        if (!result.aiOverview.isNullOrBlank()) {
+                            Card(
+                                shape = RoundedCornerShape(18.dp),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                )
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            Icons.Rounded.AutoAwesome,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = "AI 速覽：他是誰",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    Text(
+                                        text = result.aiOverview,
+                                        fontSize = (14.5f * fontMul).sp,
+                                        lineHeight = (21f * fontMul).sp
+                                    )
+                                }
+                            }
+                        }
+
+                        // 2. 主人物／百科知識卡（「他是誰」）
+                        if (result.primaryEntity != null) {
+                            PrimaryEntitySection(
+                                entity = result.primaryEntity,
+                                settings = settings,
+                                fontMul = fontMul,
+                                isBookmarked = isBookmarked,
+                                onToggleBookmark = { onToggleBookmark(result) },
+                                onSpeak = {
+                                    onSpeak(
+                                        "${result.primaryEntity.title}。${result.primaryEntity.summary}",
+                                        result.primaryEntity.languageCode
+                                    )
+                                },
+                                onCopy = {
+                                    copyToClipboard(
+                                        context,
+                                        result.primaryEntity.title,
+                                        "${result.primaryEntity.title}\n${result.primaryEntity.summary}\n${result.primaryEntity.pageUrl}"
+                                    )
+                                }
+                            )
+                        }
+
+                        // 3. 教育部萌典 / 英文單字辭典卡
+                        if (result.dictionaryEntry != null) {
+                            DictionarySection(
+                                entry = result.dictionaryEntry,
+                                fontMul = fontMul,
+                                showTts = settings.showTtsButton,
+                                onSpeak = {
+                                    val lang = if (result.dictionaryEntry.sourceLabel.contains("萌典")) "zh-TW" else "en"
+                                    onSpeak(result.dictionaryEntry.word, lang)
+                                }
+                            )
+                        }
+
+                        // 4. 次要跨語對照卡（例如同時有英文與中文不同切角）
+                        result.secondaryEntities.forEach { sec ->
+                            SecondaryEntityCard(
+                                entity = sec,
+                                fontMul = fontMul,
+                                onLookUpTitle = { onSearchQuery(sec.title) }
+                            )
+                        }
+
+                        // 5. 相關條目提及片段（當新銳編劇／人物出現在某影集條目中時超好用！）
+                        if (result.contextMentions.isNotEmpty()) {
+                            MentionsSection(
+                                mentions = result.contextMentions,
+                                fontMul = fontMul,
+                                onSelectArticle = { title -> onSearchQuery(title) }
+                            )
+                        }
+
+                        // 6. 若完全查無百科詞條，提供友善提示與一鍵 Google 搜尋
+                        if (!result.hasAnyContent) {
+                            Card(
+                                shape = RoundedCornerShape(18.dp),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                                )
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "維基百科與辭典目前尚無「${result.rawQuery}」的獨立條目",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = (14.5f * fontMul).sp
+                                    )
+                                    Text(
+                                        text = "可能是最新新聞人物、網路新詞或選字範圍過長／過短。可點右上角 ✏️ 微調字詞，或點下方一鍵開啟 Google／新聞查詢：",
+                                        fontSize = (13f * fontMul).sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+
+                        // 7. 底部快速延伸查詢列
+                        QuickExternalSearchRow(
+                            query = result.primaryEntity?.title ?: result.rawQuery,
+                            wikiUrl = result.primaryEntity?.pageUrl,
+                            settings = settings
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PrimaryEntitySection(
+    entity: EntityCard,
+    settings: AppSettings,
+    fontMul: Float,
+    isBookmarked: Boolean,
+    onToggleBookmark: () -> Unit,
+    onSpeak: () -> Unit,
+    onCopy: () -> Unit
+) {
+    var expanded by remember(entity.title) { mutableStateOf(false) }
+    val hasMoreExtract = entity.fullExtract.length > entity.summary.length + 30
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = entity.sourceLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = entity.title,
+                    fontSize = (21f * fontMul).sp,
+                    lineHeight = (26f * fontMul).sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                if (entity.originalName.isNotBlank()) {
+                    Text(
+                        text = entity.originalName,
+                        fontSize = (13f * fontMul).sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+
+            if (settings.showThumbnails && !entity.thumbnailUrl.isNullOrBlank()) {
+                Spacer(Modifier.width(12.dp))
+                AsyncImage(
+                    model = entity.thumbnailUrl,
+                    contentDescription = entity.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(width = 84.dp, height = 98.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                )
+            }
+        }
+
+        // 「他是誰」一眼看懂身分徽章列
+        if (settings.showIdentityBadges && entity.identityBadges.isNotEmpty()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                entity.identityBadges.forEach { badge ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text(
+                            text = badge,
+                            fontSize = (12.5f * fontMul).sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // 精簡好讀摘要（點「展開更多」可看完整百科前段）
+        Text(
+            text = if (expanded) entity.fullExtract else entity.summary,
+            fontSize = (15f * fontMul).sp,
+            lineHeight = (22.5f * fontMul).sp,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (settings.showTtsButton) {
+                    FilledTonalIconButton(
+                        onClick = onSpeak,
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(Icons.Rounded.VolumeUp, contentDescription = "朗讀介紹", modifier = Modifier.size(18.dp))
+                    }
+                }
+                FilledTonalIconButton(
+                    onClick = onToggleBookmark,
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                        contentDescription = "收藏",
+                        tint = if (isBookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                FilledTonalIconButton(
+                    onClick = onCopy,
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(Icons.Rounded.ContentCopy, contentDescription = "複製介紹", modifier = Modifier.size(17.dp))
+                }
+            }
+
+            if (hasMoreExtract) {
+                TextButton(onClick = { expanded = !expanded }) {
+                    Text(if (expanded) "收合介紹 ▴" else "展開完整介紹 ▾")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DictionarySection(
+    entry: DictionaryEntry,
+    fontMul: Float,
+    showTts: Boolean,
+    onSpeak: () -> Unit
+) {
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Rounded.MenuBook,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = entry.sourceLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                if (showTts) {
+                    IconButton(onClick = onSpeak, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Rounded.VolumeUp, contentDescription = "發音", modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+
+            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = entry.word,
+                    fontSize = (18f * fontMul).sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                if (entry.phonetic.isNotBlank()) {
+                    Text(
+                        text = entry.phonetic,
+                        fontSize = (13.5f * fontMul).sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            entry.senses.forEachIndexed { idx, sense ->
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = "${idx + 1}. ",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = (13.5f * fontMul).sp
+                    )
+                    Column {
+                        val prefix = if (sense.partOfSpeech.isNotBlank()) "[${sense.partOfSpeech}] " else ""
+                        Text(
+                            text = "$prefix${sense.definition}",
+                            fontSize = (14f * fontMul).sp,
+                            lineHeight = (20f * fontMul).sp
+                        )
+                        if (sense.example.isNotBlank()) {
+                            Text(
+                                text = "例：${sense.example}",
+                                fontSize = (12.5f * fontMul).sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SecondaryEntityCard(
+    entity: EntityCard,
+    fontMul: Float,
+    onLookUpTitle: () -> Unit
+) {
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onLookUpTitle() }
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = "${entity.sourceLabel} 補充：${entity.title}",
+                fontWeight = FontWeight.Bold,
+                fontSize = (14f * fontMul).sp,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = entity.summary,
+                fontSize = (13f * fontMul).sp,
+                lineHeight = (19f * fontMul).sp,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun MentionsSection(
+    mentions: List<MentionSnippet>,
+    fontMul: Float,
+    onSelectArticle: (String) -> Unit
+) {
+    val context = LocalContext.current
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+        Text(
+            text = "相關作品與條目提及",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        mentions.forEach { m ->
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f)
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onSelectArticle(m.articleTitle) }
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "《${m.articleTitle}》",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = (13.5f * fontMul).sp,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = { openExternalUrl(context, m.pageUrl) },
+                            modifier = Modifier.size(24.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.OpenInNew,
+                                contentDescription = "開啟網頁",
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = m.snippetText,
+                        fontSize = (13f * fontMul).sp,
+                        lineHeight = (18.5f * fontMul).sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun QuickExternalSearchRow(
+    query: String,
+    wikiUrl: String?,
+    settings: AppSettings
+) {
+    val context = LocalContext.current
+    val encoded = remember(query) { URLEncoder.encode(query, "UTF-8") }
+    val hasAny = (settings.showWikiAction && !wikiUrl.isNullOrBlank()) ||
+        settings.showGoogleAction || settings.showNewsAction || settings.showYoutubeAction
+
+    if (!hasAny) return
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            if (settings.showWikiAction && !wikiUrl.isNullOrBlank()) {
+                AssistChip(
+                    onClick = { openExternalUrl(context, wikiUrl) },
+                    label = { Text("📖 維基全文") }
+                )
+            }
+            if (settings.showGoogleAction) {
+                AssistChip(
+                    onClick = { openExternalUrl(context, "https://www.google.com/search?q=$encoded") },
+                    label = { Text("🔍 Google 搜尋") }
+                )
+            }
+            if (settings.showNewsAction) {
+                AssistChip(
+                    onClick = { openExternalUrl(context, "https://www.google.com/search?q=$encoded&tbm=nws") },
+                    label = { Text("📰 新聞動態") }
+                )
+            }
+            if (settings.showYoutubeAction) {
+                AssistChip(
+                    onClick = { openExternalUrl(context, "https://www.youtube.com/results?search_query=$encoded") },
+                    label = { Text("▶️ YouTube") }
+                )
+            }
+        }
+    }
+}
+
+private fun openExternalUrl(context: Context, url: String) {
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    runCatching { context.startActivity(intent) }
+}
+
+private fun copyToClipboard(context: Context, label: String, text: String) {
+    val cm = context.getSystemService(ClipboardManager::class.java)
+    cm?.setPrimaryClip(ClipData.newPlainText(label, text))
+    Toast.makeText(context, "已複製「$label」介紹", Toast.LENGTH_SHORT).show()
+}

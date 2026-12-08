@@ -1,0 +1,2 @@
+-keepattributes *Annotation*,SourceFile,LineNumberTable
+-keep class com.kamaje122.kmknow.model.** { *; }

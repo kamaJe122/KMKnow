@@ -1,0 +1,105 @@
+name: 建置與發佈 KM Know APK
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: '自訂 Release Tag（留空則自動使用 v1.0.<run_number>-b<run_number>）'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    env:
+      KM_VERSION_CODE: ${{ github.run_number }}
+      KM_VERSION_NAME: 1.0.${{ github.run_number }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'gradle'
+
+      - name: Accept Android SDK Licenses
+        run: |
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+
+      - name: Decode Optional Custom Release Keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.KMKNOW_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > kmknow-release.jks
+          fi
+
+      - name: 執行單元測試
+        run: |
+          chmod +x ./gradlew
+          ./gradlew testDebugUnitTest --no-daemon --stacktrace
+
+      - name: 建置簽章 Release APK
+        env:
+          KMKNOW_STORE_PASS: ${{ secrets.KMKNOW_STORE_PASS }}
+          KMKNOW_KEY_ALIAS: ${{ secrets.KMKNOW_KEY_ALIAS }}
+          KMKNOW_KEY_PASS: ${{ secrets.KMKNOW_KEY_PASS }}
+        run: |
+          ./gradlew assembleRelease --no-daemon --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk "KM-Know-v1.0.${KM_VERSION_CODE}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "KMKnow.apk"
+
+      - name: 上傳 Actions 產物
+        uses: actions/upload-artifact@v5
+        with:
+          name: KM-Know-v1.0.${{ github.run_number }}
+          path: KM-Know-*.apk
+
+      - name: 發佈 GitHub Release（供直接下載與 App 內建更新）
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            TAG="${{ github.ref_name }}"
+          elif [ -n "${{ github.event.inputs.tag_name }}" ]; then
+            TAG="${{ github.event.inputs.tag_name }}"
+          else
+            TAG="v1.0.${KM_VERSION_CODE}-b${KM_VERSION_CODE}"
+          fi
+          CLEAN_VER="${TAG%-b*}"
+          TITLE="KM Know ${CLEAN_VER}"
+
+          NOTES_FILE=$(mktemp)
+          {
+            echo "### KM Know ${CLEAN_VER} [build:${KM_VERSION_CODE}]"
+            echo ""
+            if [ -f RELEASE_NOTES.md ]; then
+              cat RELEASE_NOTES.md
+              echo ""
+            fi
+            echo "---"
+            echo "- 📥 **初次安裝**：直接下載下方 \`KM-Know-v1.0.${KM_VERSION_CODE}.apk\`（或 \`KMKnow.apk\`）安裝。"
+            echo "- 🔄 **已安裝升級**：直接打開 App → **全功能設定總覽 → App 內建下載更新** 一鍵下載覆蓋升級！"
+          } > "$NOTES_FILE"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "KM-Know-v1.0.${KM_VERSION_CODE}.apk" "KMKnow.apk" --clobber
+          else
+            gh release create "$TAG" "KM-Know-v1.0.${KM_VERSION_CODE}.apk" "KMKnow.apk" \
+              --title "$TITLE" \
+              --notes-file "$NOTES_FILE" \
+              --latest
+          fi

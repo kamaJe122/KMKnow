@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 選用：開啟後可在原網頁上使用可自由拖曳、不中斷滑動的真實懸浮小視窗 -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- App 內建一鍵下載更新 APK 覆蓋安裝 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <application
+        android:name=".KmKnowApp"
+        android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.KMKnow"
+        android:usesCleartextTraffic="false">
+
+        <!-- 主畫面與設定總覽 -->
+        <activity
+            android:name=".ui.MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- 半透明小浮窗 Activity：直接在當前瀏覽器／App 上方彈出類 Apple Look Up 查詢小浮窗 -->
+        <activity
+            android:name=".ui.LookUpPopupActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:noHistory="false"
+            android:taskAffinity=""
+            android:theme="@style/Theme.KMKnow.TranslucentPopup"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- 1. 選取文字浮動選單入口（複製 / 全選 / KM Know / 分享）— 可於設定頁動態開關 -->
+        <activity-alias
+            android:name=".ProcessTextAlias"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/lookup_menu_label"
+            android:targetActivity=".ui.LookUpPopupActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- 2. 系統分享選單入口（針對不支援 PROCESS_TEXT 的 App 選字後點「分享 → KM Know 查詢」）— 可於設定頁動態開關 -->
+        <activity-alias
+            android:name=".ShareTextAlias"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/share_menu_label"
+            android:targetActivity=".ui.LookUpPopupActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- 3. 真實上層可拖曳／可縮為迷你膠囊的小浮窗服務 -->
+        <service
+            android:name=".service.FloatingLookUpService"
+            android:exported="false" />
+
+        <!-- 4. 下拉控制中心「KM Know 查詢」快速設定磁貼 -->
+        <service
+            android:name=".service.QuickLookUpTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_lookup"
+            android:label="@string/tile_lookup_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!-- 5. App 內建 GitHub Releases APK 安裝 FileProvider -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.apkprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
+    </application>
+</manifest>
