@@ -43,6 +43,17 @@ class KmRepository(context: Context) {
         _hasApiKey.value = trimmed.isNotBlank()
     }
 
+    private val _mapsApiKey = MutableStateFlow(prefs.getString(KEY_MAPS_API_KEY, "").orEmpty())
+
+    /** 使用者自己的 Google 地圖金鑰；空的 = 沒有設定 */
+    val mapsApiKey: StateFlow<String> = _mapsApiKey.asStateFlow()
+
+    fun setMapsApiKey(apiKey: String) {
+        val trimmed = apiKey.trim()
+        prefs.edit().putString(KEY_MAPS_API_KEY, trimmed).apply()
+        _mapsApiKey.value = trimmed
+    }
+
     fun recordLookUp(result: LookUpResult) {
         val currentSettings = _settings.value
         val existingList = _history.value
@@ -162,5 +173,6 @@ class KmRepository(context: Context) {
         private const val KEY_SETTINGS = "app_settings_v1"
         private const val KEY_HISTORY = "lookup_history_v1"
         private const val KEY_GEMINI_API_KEY = "gemini_api_key_v1"
+        private const val KEY_MAPS_API_KEY = "maps_api_key_v1"
     }
 }

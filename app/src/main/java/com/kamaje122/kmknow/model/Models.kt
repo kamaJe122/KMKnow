@@ -55,6 +55,7 @@ data class AppSettings(
     // 4. 快捷延伸搜尋按鈕
     val showWikiAction: Boolean = true,
     val showGoogleAction: Boolean = true,
+    val showMapsAction: Boolean = true,
     val showNewsAction: Boolean = true,
     val showYoutubeAction: Boolean = true,
 

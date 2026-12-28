@@ -57,6 +57,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,6 +73,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.kamaje122.kmknow.engine.GoogleMapsClient
+import com.kamaje122.kmknow.kmApp
 import com.kamaje122.kmknow.model.AppSettings
 import com.kamaje122.kmknow.model.DictionaryEntry
 import com.kamaje122.kmknow.model.EntityCard
@@ -301,7 +304,7 @@ fun LookUpCardContent(
                             color = MaterialTheme.colorScheme.error,
                             fontSize = (14f * fontMul).sp
                         )
-                        QuickExternalSearchRow(query = uiState.query, wikiUrl = null, settings = settings)
+                        QuickExternalSearchRow(query = uiState.query, selectedText = uiState.query, wikiUrl = null, settings = settings)
                     }
 
                     is LookUpUiState.Success -> {
@@ -394,6 +397,7 @@ fun LookUpCardContent(
                         // 6. 底部快速延伸查詢列
                         QuickExternalSearchRow(
                             query = result.primaryEntity?.title ?: result.rawQuery,
+                            selectedText = result.rawQuery,
                             wikiUrl = result.primaryEntity?.pageUrl?.takeIf { it.isNotBlank() },
                             settings = settings
                         )
@@ -833,15 +837,21 @@ private fun MentionsSection(
 @Composable
 private fun QuickExternalSearchRow(
     query: String,
+    /** 地圖用原本選的字：百科標題會少掉分店或地區 */
+    selectedText: String,
     wikiUrl: String?,
     settings: AppSettings
 ) {
     val context = LocalContext.current
     val encoded = remember(query) { URLEncoder.encode(query, "UTF-8") }
     val hasAny = (settings.showWikiAction && !wikiUrl.isNullOrBlank()) ||
-        settings.showGoogleAction || settings.showNewsAction || settings.showYoutubeAction
+        settings.showGoogleAction || settings.showMapsAction || settings.showNewsAction || settings.showYoutubeAction
 
     if (!hasAny) return
+
+    // 按了才查 Google 地圖；沒有金鑰就直接打開地圖 App
+    val mapsKey by context.kmApp.repository.mapsApiKey.collectAsState()
+    var showPlace by remember(selectedText) { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
@@ -861,6 +871,15 @@ private fun QuickExternalSearchRow(
                     label = { Text("🔍 Google 搜尋") }
                 )
             }
+            if (settings.showMapsAction) {
+                AssistChip(
+                    onClick = {
+                        if (mapsKey.isBlank()) openExternalUrl(context, GoogleMapsClient.searchUrl(selectedText))
+                        else showPlace = !showPlace
+                    },
+                    label = { Text("📍 Google 地圖") }
+                )
+            }
             if (settings.showNewsAction) {
                 AssistChip(
                     onClick = { openExternalUrl(context, "https://www.google.com/search?q=$encoded&tbm=nws") },
@@ -874,17 +893,20 @@ private fun QuickExternalSearchRow(
                 )
             }
         }
+        if (showPlace && settings.showMapsAction && mapsKey.isNotBlank()) {
+            PlaceInfoSection(query = selectedText, apiKey = mapsKey, fontMul = settings.fontScaleMode.multiplier)
+        }
     }
 }
 
-private fun openExternalUrl(context: Context, url: String) {
+internal fun openExternalUrl(context: Context, url: String) {
     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
     runCatching { context.startActivity(intent) }
 }
 
-private fun copyToClipboard(context: Context, label: String, text: String) {
+internal fun copyToClipboard(context: Context, label: String, text: String) {
     val cm = context.getSystemService(ClipboardManager::class.java)
     cm?.setPrimaryClip(ClipData.newPlainText(label, text))
     Toast.makeText(context, "已複製「$label」解釋", Toast.LENGTH_SHORT).show()

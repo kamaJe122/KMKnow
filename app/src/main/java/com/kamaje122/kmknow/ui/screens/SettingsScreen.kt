@@ -1,5 +1,7 @@
 package com.kamaje122.kmknow.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -54,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.kamaje122.kmknow.BuildConfig
+import com.kamaje122.kmknow.engine.GoogleMapsClient
 import com.kamaje122.kmknow.engine.PermissionHelper
 import com.kamaje122.kmknow.model.FontScaleMode
 import com.kamaje122.kmknow.model.PopupPosition
@@ -80,12 +83,14 @@ fun SettingsScreen(viewModel: MainViewModel) {
     val perms by viewModel.permissions.collectAsState()
     val history by viewModel.allHistory.collectAsState()
     val hasGeminiKey by viewModel.hasGeminiKey.collectAsState()
+    val mapsKey by viewModel.mapsApiKey.collectAsState()
     val otaState by viewModel.otaState.collectAsState()
 
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
     var showApiKeyDialog by remember { mutableStateOf(false) }
+    var showMapsKeyDialog by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
@@ -165,6 +170,7 @@ fun SettingsScreen(viewModel: MainViewModel) {
                 OverviewStatusRow("🇹🇼", "繁中維基 ／ 英文維基跨語翻譯補齊", "${if (s.enableZhWikipedia) "🟢 繁中" else "⚪ 繁中"}・${if (s.enableEnWikiFallback) "🟢 跨語" else "⚪ 跨語"}")
                 OverviewStatusRow("📕", "萌典國語辭典 ／ 英文字典", "${if (s.enableMoedict) "🟢 萌典" else "⚪ 萌典"}・${if (s.enableEnglishDictionary) "🟢 英文字典" else "⚪ 英文字典"}")
                 OverviewStatusRow("🏷️", "智慧分類標籤 ＆ 選字容錯", if (s.showIdentityBadges && s.smartQueryNormalize) "🟢 開啟" else "⚙️ 部分自訂")
+                OverviewStatusRow("📍", "Google 地圖資訊（店名、地點）", if (!s.showMapsAction) "⚪ 已隱藏" else if (mapsKey.isNotBlank()) "🟢 直接顯示在小浮窗" else "⚪ 選用（沒有金鑰時按了會打開地圖 App）")
                 OverviewStatusRow("✨", "Gemini AI 進階一句話濃縮", if (s.enableAiSummary && hasGeminiKey) "🟢 已啟用" else "⚪ 選用（免開即有內建一句話解釋）")
                 OverviewStatusRow("🔐", "上層懸浮窗 ／ 安裝更新權限", "${if (perms.overlayGranted) "🟢 浮窗" else "⚪ 浮窗"}・${if (perms.installPackagesGranted) "🟢 安裝" else "⚪ 安裝"}")
                 OverviewStatusRow("🗂️", "查詢紀錄 ／ 已收藏詞條", "${history.size} 筆紀錄（⭐ $bookmarkCount 筆收藏）")
@@ -401,6 +407,11 @@ fun SettingsScreen(viewModel: MainViewModel) {
                         label = { Text("🔍 Google 搜尋") }
                     )
                     FilterChip(
+                        selected = s.showMapsAction,
+                        onClick = { viewModel.updateSettings { it.copy(showMapsAction = !s.showMapsAction) } },
+                        label = { Text("📍 Google 地圖") }
+                    )
+                    FilterChip(
                         selected = s.showNewsAction,
                         onClick = { viewModel.updateSettings { it.copy(showNewsAction = !s.showNewsAction) } },
                         label = { Text("📰 新聞動態") }
@@ -410,6 +421,20 @@ fun SettingsScreen(viewModel: MainViewModel) {
                         onClick = { viewModel.updateSettings { it.copy(showYoutubeAction = !s.showYoutubeAction) } },
                         label = { Text("▶️ YouTube") }
                     )
+                }
+                if (s.showMapsAction) {
+                    Text(
+                        text = if (mapsKey.isNotBlank()) {
+                            "📍 已設定 Google 地圖金鑰：選到店名時按「Google 地圖」，評分、營業時間、電話直接顯示在小浮窗裡。"
+                        } else {
+                            "📍 還沒有 Google 地圖金鑰：按「Google 地圖」會打開地圖 App。貼上免費金鑰後，評分、營業時間、電話會直接顯示在小浮窗裡。"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FilledTonalButton(onClick = { showMapsKeyDialog = true }) {
+                        Text(if (mapsKey.isNotBlank()) "🔑 修改／清除 Google 地圖金鑰" else "🔑 設定 Google 地圖金鑰（選用）")
+                    }
                 }
             }
         }
@@ -600,6 +625,17 @@ fun SettingsScreen(viewModel: MainViewModel) {
         )
     }
 
+    if (showMapsKeyDialog) {
+        MapsKeyDialog(
+            current = mapsKey,
+            onSave = {
+                viewModel.saveMapsApiKey(it)
+                showMapsKeyDialog = false
+            },
+            onDismiss = { showMapsKeyDialog = false }
+        )
+    }
+
     if (showClearConfirm) {
         AlertDialog(
             onDismissRequest = { showClearConfirm = false },
@@ -754,4 +790,35 @@ private fun PermissionRowItem(
             }
         }
     }
+}
+
+@Composable
+private fun MapsKeyDialog(current: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    var draft by remember { mutableStateOf(current) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("設定 Google 地圖金鑰（選用）", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "用你自己的免費金鑰（Maps Demo Key，不用信用卡，每天 100 次）。金鑰只存在這支手機，按下「📍 Google 地圖」時才會把選取的文字送給 Google。留空儲存就是清除。",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                TextButton(onClick = {
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(GoogleMapsClient.KEY_PAGE))) }
+                }) { Text("① 打開 Google 的免費金鑰頁面") }
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    singleLine = true,
+                    label = { Text("② 貼上金鑰") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = { Button(onClick = { onSave(draft) }) { Text("儲存") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
+    )
 }

@@ -33,6 +33,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val settings: StateFlow<AppSettings> = repo.settings
     val allHistory: StateFlow<List<HistoryRecord>> = repo.history
     val hasGeminiKey: StateFlow<Boolean> = repo.hasApiKey
+    val mapsApiKey: StateFlow<String> = repo.mapsApiKey
 
     val historySearchQuery = MutableStateFlow("")
     val onlyBookmarksFilter = MutableStateFlow(false)
@@ -89,6 +90,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun saveGeminiApiKey(key: String) {
         repo.setGeminiApiKey(key)
+    }
+
+    fun saveMapsApiKey(key: String) {
+        repo.setMapsApiKey(key)
     }
 
     fun openLookUpPopup(query: String) {
