@@ -29,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.kamaje122.kmknow.permission.AppPermissions
 import com.kamaje122.kmknow.ui.screens.HomeScreen
 import com.kamaje122.kmknow.ui.screens.SettingsScreen
 import com.kamaje122.kmknow.ui.theme.KmEmerald
@@ -132,5 +133,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /** 每一版第一次打開時，把還沒開的權限一次列出來 */
+    override fun onResume() {
+        super.onResume()
+        if (AppPermissions.due(this) > 0) AppPermissions.open(this)
     }
 }

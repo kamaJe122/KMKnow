@@ -29,6 +29,14 @@
             </intent-filter>
         </activity>
 
+        <!-- 還沒開的權限（每次更新後第一次打開 App 時檢查；設定頁也能打開） -->
+        <activity
+            android:name=".permission.PermissionActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.KMKnow.Permission" />
+
         <!-- 半透明小浮窗 Activity：直接在當前瀏覽器／App 上方彈出類 Apple Look Up 查詢小浮窗 -->
         <activity
             android:name=".ui.LookUpPopupActivity"

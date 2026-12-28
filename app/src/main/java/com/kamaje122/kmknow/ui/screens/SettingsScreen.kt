@@ -58,6 +58,7 @@ import com.kamaje122.kmknow.engine.PermissionHelper
 import com.kamaje122.kmknow.model.FontScaleMode
 import com.kamaje122.kmknow.model.PopupPosition
 import com.kamaje122.kmknow.model.ThemeMode
+import com.kamaje122.kmknow.permission.AppPermissions
 import com.kamaje122.kmknow.ui.MainViewModel
 import com.kamaje122.kmknow.ui.components.OtaUpdateCard
 import com.kamaje122.kmknow.ui.theme.KmAmber
@@ -472,6 +473,9 @@ fun SettingsScreen(viewModel: MainViewModel) {
                     readyLabel = "已允許",
                     onAction = { PermissionHelper.openInstallUnknownAppsSettings(context) }
                 )
+                OutlinedButton(onClick = { AppPermissions.open(context) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("查看全部權限（每次更新後會自動檢查）")
+                }
             }
         }
 
