@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.io.File
 import java.util.UUID
 
 class KmRepository(context: Context) {
@@ -41,6 +42,19 @@ class KmRepository(context: Context) {
         val trimmed = apiKey.trim()
         prefs.edit().putString(KEY_GEMINI_API_KEY, trimmed).apply()
         _hasApiKey.value = trimmed.isNotBlank()
+    }
+
+    /** 不放進手機的雲端備份，金鑰只留在這支手機 */
+    private val mapsKeyFile = File(context.applicationContext.noBackupFilesDir, "google_maps_key")
+    private val _mapsApiKey = MutableStateFlow(runCatching { mapsKeyFile.readText() }.getOrDefault(""))
+
+    /** 使用者自己的 Google 地圖金鑰；空的 = 沒有設定 */
+    val mapsApiKey: StateFlow<String> = _mapsApiKey.asStateFlow()
+
+    fun setMapsApiKey(apiKey: String) {
+        val clean = apiKey.filterNot { it.isWhitespace() }
+        if (clean.isEmpty()) mapsKeyFile.delete() else mapsKeyFile.writeText(clean)
+        _mapsApiKey.value = clean
     }
 
     fun recordLookUp(result: LookUpResult) {
